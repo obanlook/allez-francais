@@ -634,6 +634,26 @@
   .mk-total.fail{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--card2))}
   .mk-big{font-size:34px;font-weight:800;color:var(--ink)}
   .mk-verdict{font-weight:700;font-size:var(--f-sm)}
+  /* ---- video + transcript ---- */
+  .vid-host{position:relative;width:100%;aspect-ratio:16/9;margin-top:10px;border-radius:var(--r);
+    overflow:hidden;background:#000;border:1px solid var(--line2)}
+  .vid-host iframe,.vid-host #ytFrame{width:100%;height:100%;border:0;display:block}
+  .vid-tr{max-height:300px;overflow-y:auto;margin-top:10px;padding:10px 12px;border-radius:var(--r);
+    background:var(--card2);border:1px solid var(--line);scroll-behavior:smooth}
+  .vl{display:flex;gap:10px;align-items:flex-start;padding:6px 7px;border-radius:9px;
+    transition:background-color .15s var(--ease)}
+  .vl.on{background:color-mix(in srgb,var(--fr) 20%,transparent)}
+  .vl-t{flex:none;background:none;border:0;color:var(--faint);font-size:11px;font-weight:800;
+    font-variant-numeric:tabular-nums;cursor:pointer;padding:3px 2px;min-width:38px;text-align:left}
+  .vl-t:hover{color:var(--accent)}
+  .vl.on .vl-t{color:var(--accent)}
+  .vl-x{font-size:var(--f-sm);line-height:1.75}
+  .vcl{display:flex;align-items:center;gap:8px;margin-top:7px}
+  .vcl-go{flex:1;text-align:left;background:var(--card2);border:1px solid var(--line2);
+    border-radius:10px;padding:10px 12px;color:var(--ink);font-size:var(--f-sm);cursor:pointer}
+  .vcl-go:hover{border-color:var(--fr)}
+  .vcl-x{background:none;border:0;color:var(--faint);font-size:19px;cursor:pointer;padding:4px 8px}
+  .vcl-x:hover{color:var(--bad)}
   /* ---- click-a-word breakdown ---- */
   .arw.kept{box-shadow:inset 0 -2px 0 0 var(--good)}
   .wordpop{position:fixed;z-index:120;width:min(310px,calc(100vw - 16px));padding:13px 14px;
@@ -4178,6 +4198,185 @@ function readCheck(){readShown=true;readSaveSess();
   p.q.forEach((qq,i)=>{if(readAns[i]!==qq.a)addWeak('Lecture · '+p.title,qq.q+' → '+qq.o[qq.a]);});
   progSave();gamesRenderLE();
 }
+/* ==================== VIDEO - YouTube + clickable transcript ====================
+   YouTube exposes playback through its iframe API (play, seek, speed) but gives no
+   programmatic access to caption text, and scraping it would be both against their
+   terms and fragile. So the transcript is pasted in once, by hand, from YouTube's own
+   "Show transcript" panel - which also means ANY video works, not a curated few.
+   Once a clip is saved, every word in it is clickable through the same lexicon as Lecture. */
+var VID={i:-1,li:-1,poll:null,rate:1,loop:false,ready:false,player:null,adding:false};
+function vidAll(){PROG.videos=PROG.videos||[];return PROG.videos;}
+function ytId(u){
+  var t=String(u||'').trim();
+  var m=t.match(/(?:youtu\.be\/|[?&]v=|\/embed\/|\/shorts\/|\/live\/)([A-Za-z0-9_-]{11})/);
+  if(m)return m[1];
+  return /^[A-Za-z0-9_-]{11}$/.test(t)?t:null;
+}
+/* Accepts YouTube's own transcript paste (timestamp line, then text line) and SRT/VTT. */
+function vidParse(raw){
+  var lines=String(raw||'').replace(/\r/g,'').split('\n').map(function(x){return x.trim();});
+  var out=[],pend=null;
+  var TS=/^(?:(\d+):)?(\d{1,2}):(\d{2})(?:[.,]\d+)?$/;
+  for(var i=0;i<lines.length;i++){
+    var L=lines[i];
+    if(!L)continue;
+    if(/^WEBVTT/i.test(L))continue;
+    var cue=L.match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})[.,]?\d*\s*--&gt;/)||L.match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})[.,]?\d*\s*-->/);
+    if(cue){pend=(cue[1]?+cue[1]*3600:0)+(+cue[2])*60+(+cue[3]);continue;}
+    if(/^\d+$/.test(L)&&lines[i+1]&&lines[i+1].indexOf('--&gt;')<0&&lines[i+1].indexOf('-->')<0&&!TS.test(lines[i+1]))continue;
+    if(/^\d+$/.test(L))continue;
+    var m=L.match(TS);
+    if(m){pend=(m[1]?+m[1]*3600:0)+(+m[2])*60+(+m[3]);continue;}
+    if(pend!=null){out.push({t:pend,x:L});pend=null;}
+    else if(out.length)out[out.length-1].x+=' '+L;
+  }
+  return out;
+}
+function vidAdd(){
+  var u=(document.getElementById('vidUrl')||{}).value||'';
+  var tr=(document.getElementById('vidTr')||{}).value||'';
+  var ti=((document.getElementById('vidTitle')||{}).value||'').trim();
+  var fb=document.getElementById('vidFB');
+  var id=ytId(u);
+  if(!id){if(fb)fb.innerHTML='<span style="color:var(--bad)">Lien YouTube non reconnu.</span>';return;}
+  var lines=vidParse(tr);
+  if(lines.length<2){if(fb)fb.innerHTML='<span style="color:var(--bad)">Transcription vide ou mal collée — il faut les horodatages (0:00, 0:04 …).</span>';return;}
+  vidAll().push({id:id,t:ti||('Clip '+(vidAll().length+1)),lines:lines,added:new Date().toISOString()});
+  progSave();VID.adding=false;VID.i=vidAll().length-1;vidRender();vidMount();
+}
+function vidDel(i){
+  if(!confirm('Supprimer ce clip ?'))return;
+  vidAll().splice(i,1);progSave();
+  if(VID.i===i){VID.i=-1;vidStop();}else if(VID.i>i)VID.i--;
+  vidRender();
+}
+function vidOpen(i){VID.i=i;VID.li=-1;VID.adding=false;vidRender();vidMount();}
+function vidStop(){clearInterval(VID.poll);VID.poll=null;
+  try{if(VID.player&&VID.player.stopVideo)VID.player.stopVideo();}catch(e){}
+  VID.player=null;}
+function ytApi(cb){
+  if(window.YT&&window.YT.Player)return cb();
+  if(!document.getElementById('ytapi')){
+    var sc=document.createElement('script');sc.id='ytapi';
+    sc.src='https://www.youtube.com/iframe_api';document.head.appendChild(sc);
+  }
+  var n=0,iv=setInterval(function(){
+    if(window.YT&&window.YT.Player){clearInterval(iv);cb();}
+    else if(++n>80){clearInterval(iv);
+      var h=document.getElementById('vidHost');
+      if(h)h.innerHTML='<div class="callout warn">'+icon('zap')+'<div>YouTube ne se charge pas. Vérifie ta connexion ou un bloqueur de pub.</div></div>';}
+  },150);
+}
+function vidMount(){
+  var c=vidAll()[VID.i];if(!c)return;
+  ytApi(function(){
+    var host=document.getElementById('vidHost');if(!host)return;
+    host.innerHTML='<div id="ytFrame"></div>';
+    try{
+      VID.player=new YT.Player('ytFrame',{videoId:c.id,
+        playerVars:{rel:0,modestbranding:1,playsinline:1,cc_load_policy:0},
+        events:{onReady:function(){VID.ready=true;
+          try{VID.player.setPlaybackRate(VID.rate);}catch(e){}
+          clearInterval(VID.poll);VID.poll=setInterval(vidTick,250);}}});
+    }catch(e){host.innerHTML='<div class="callout warn">'+icon('zap')+'<div>Lecteur indisponible.</div></div>';}
+  });
+}
+function vidTick(){
+  var c=vidAll()[VID.i];if(!c||!VID.player||!VID.player.getCurrentTime)return;
+  var t=0;try{t=VID.player.getCurrentTime()||0;}catch(e){return;}
+  var li=-1;
+  for(var i=0;i<c.lines.length;i++){if(c.lines[i].t<=t+0.15)li=i;else break;}
+  if(VID.loop&&VID.li>=0){
+    var end=(c.lines[VID.li+1]||{}).t;
+    if(end!=null&&t>=end){try{VID.player.seekTo(c.lines[VID.li].t,true);}catch(e){}return;}
+  }
+  if(li!==VID.li){VID.li=li;vidPaintLine();}
+}
+function vidPaintLine(){
+  var box=document.getElementById('vidTrBox');if(!box)return;
+  var prev=box.querySelector('.vl.on');if(prev)prev.classList.remove('on');
+  var el=box.querySelector('.vl[data-l="'+VID.li+'"]');
+  if(el){el.classList.add('on');
+    var r=el.getBoundingClientRect(),b=box.getBoundingClientRect();
+    if(r.top<b.top+8||r.bottom>b.bottom-8)
+      box.scrollTop+=r.top-b.top-b.height/2+r.height/2;}
+}
+function vidSeek(li){
+  var c=vidAll()[VID.i];if(!c||!VID.player)return;
+  try{VID.player.seekTo(c.lines[li].t,true);VID.player.playVideo();}catch(e){}
+  VID.li=li;vidPaintLine();
+}
+function vidRate(r){VID.rate=parseFloat(r)||1;
+  try{if(VID.player&&VID.player.setPlaybackRate)VID.player.setPlaybackRate(VID.rate);}catch(e){}
+  var l=document.getElementById('vidRateL');if(l)l.textContent=VID.rate+'x';}
+function vidLoop(){VID.loop=!VID.loop;
+  var b=document.getElementById('vidLoopBtn');
+  if(b)b.classList.toggle('active',VID.loop);}
+function vidWord(li,wi,ev){
+  if(ev)ev.stopPropagation();
+  var c=vidAll()[VID.i];if(!c)return;
+  var line=c.lines[li];if(!line)return;
+  var toks=arTokenize(line.x);var tk=toks[wi];if(!tk)return;
+  wordPopShow(tk.w,ev&&ev.currentTarget,{sentence:line.x,onPlay:function(){vidSeek(li);}});
+}
+function vidLineHTML(line,li){
+  var toks=arTokenize(line.x),out='',last=0;
+  for(var i=0;i<toks.length;i++){
+    out+=esc(line.x.slice(last,toks[i].s));
+    out+='<span class="arw" onclick="vidWord('+li+','+i+',event)">'+esc(toks[i].w)+'</span>';
+    last=toks[i].e;
+  }
+  out+=esc(line.x.slice(last));
+  var mm=(line.t/60)|0,ss=Math.round(line.t%60);
+  return '<div class="vl" data-l="'+li+'"><button class="vl-t" onclick="vidSeek('+li+')">'+
+    mm+':'+String(ss).padStart(2,'0')+'</button><div class="vl-x">'+out+'</div></div>';
+}
+function vidAddForm(){
+  return '<div class="card"><h3 style="margin-top:0">'+icon('play')+' Ajouter un clip</h3>'+
+    callout("YouTube ne laisse pas une application lire ses sous-titres. Mais toi, tu les as : "+
+      "sous la vidéo, <b>⋯ → Afficher la transcription</b>, sélectionne, copie, colle ici. "+
+      "Ça marche avec n'importe quelle vidéo — Easy French, Super Easy French, ce que tu veux.")+
+    '<input id="vidTitle" type="text" placeholder="Titre (ex. Easy French 42 — au marché)" style="margin-top:8px">'+
+    '<input id="vidUrl" type="text" placeholder="Lien YouTube (https://www.youtube.com/watch?v=…)" style="margin-top:8px">'+
+    '<textarea id="vidTr" rows="7" placeholder="Colle la transcription ici :&#10;0:00&#10;Bonjour et bienvenue&#10;0:04&#10;aujourd\'hui on va au marché" style="margin-top:8px;font-size:13px"></textarea>'+
+    '<div id="vidFB" style="margin-top:8px;font-size:13px"></div>'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">'+
+      '<button class="btn" onclick="vidAdd()">'+icon('check')+' Enregistrer le clip</button>'+
+      (vidAll().length?'<button class="btn ghost" onclick="VID.adding=false;vidRender()">'+icon('x')+' Annuler</button>':'')+
+    '</div></div>';
+}
+function vidCard(){
+  var all=vidAll();
+  if(VID.adding||!all.length)
+    return (all.length?'':callout("Aucun clip pour l\'instant. Les vidéos <b>Easy French</b> et surtout <b>Super Easy French</b> sont au bon niveau pour A1 — commence par celles-là."))+vidAddForm();
+  if(VID.i<0||!all[VID.i])
+    return '<div class="card"><h3 style="margin-top:0">'+icon('play')+' Mes clips</h3>'+
+      all.map(function(c,i){return '<div class="vcl"><button class="vcl-go" onclick="vidOpen('+i+')">'+
+        icon('play')+' <b>'+esc(c.t)+'</b> <span class="muted">· '+c.lines.length+' lignes</span></button>'+
+        '<button class="vcl-x" onclick="vidDel('+i+')" aria-label="Supprimer">×</button></div>';}).join('')+
+      '<button class="btn" style="margin-top:10px" onclick="VID.adding=true;vidRender()">'+icon('star')+' Ajouter un clip</button></div>';
+  var c=all[VID.i];
+  var rates=[0.5,0.75,1];
+  return '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">'+
+      '<h3 style="margin:0">'+esc(c.t)+'</h3>'+
+      '<button class="btn ghost" onclick="vidStop();VID.i=-1;vidRender()">'+icon('arrow-l')+' Mes clips</button></div>'+
+    '<div class="vid-host" id="vidHost"></div>'+
+    '<div class="ec-bar">'+
+      '<span class="ar-grp">'+icon('turtle')+' Vitesse <select onchange="vidRate(this.value)">'+
+        rates.map(function(r){return '<option value="'+r+'"'+(VID.rate===r?' selected':'')+'>'+r+'x</option>';}).join('')+
+      '</select></span>'+
+      '<button class="btn ghost'+(VID.loop?' active':'')+'" id="vidLoopBtn" onclick="vidLoop()">'+icon('repeat')+' Répéter la ligne</button>'+
+      '<span class="ec-count">Clique un mot pour sa traduction</span>'+
+    '</div>'+
+    '<div class="vid-tr" id="vidTrBox">'+c.lines.map(vidLineHTML).join('')+'</div>'+
+    '</div>';
+}
+TABS['Vidéo']=function(){return fhero('play','Vidéo — comprendre du vrai français',
+  "Une vraie vidéo, ralentie, avec sa transcription en face. Clique n\'importe quel mot pour sa traduction et sa grammaire, clique un horodatage pour sauter à cette ligne.")+vidCard();};
+function vidRender(){var el=document.querySelector('[data-tab="Vidéo"]');
+  if(el&&el.classList.contains('active')){el.innerHTML=TABS['Vidéo']();if(EN)applyEN(el);
+    if(VID.i>=0&&vidAll()[VID.i])vidPaintLine();}}
+
 /* ==================== LEXIQUE - click-a-word breakdown ====================
    Built once at startup by harvesting what the app already knows, cheapest and
    most precise source first:
@@ -4539,8 +4738,23 @@ function arPaintSaved(){
 function wordPopClose(){var p=document.getElementById('wordPop');if(p)p.remove();}
 function wordPop(i,ev){
   if(ev)ev.stopPropagation();
-  wordPopClose();
   var tok=AR.toks[i];if(!tok)return;
+  wordPopShow(tok.w,document.querySelector('#arText .arw[data-t="'+i+'"]'),
+    {onPlay:function(){arSeek(i);arToggle();},sentence:arSentenceAt(tok)});
+}
+function arSentenceAt(tok){
+  return AR.text.slice(Math.max(0,AR.text.lastIndexOf('.',tok.s)+1),
+    (AR.text.indexOf('.',tok.e)+1)||AR.text.length).trim();
+}
+/* Shared by Lecture and by the video transcript. anchor = the element clicked;
+   opts.onPlay = what "Lire d'ici" should do (omit it and the button disappears). */
+var WP={word:'',sentence:'',onPlay:null};
+function wordPopPlay(){var f=WP.onPlay;wordPopClose();if(f)f();}
+function wordPopShow(word,anchor,opts){
+  wordPopClose();
+  opts=opts||{};
+  var tok={w:word};
+  WP={word:word,sentence:opts.sentence||'',onPlay:opts.onPlay||null};
   var e=lexLook(tok.w),saved=wordSaved(tok.w);
   var pos=e&&e.pos?lexPos(e.pos):'';
   var body=e&&e.gloss
@@ -4561,12 +4775,12 @@ function wordPop(i,ev){
       (saved
         ? '<button class="btn ghost" onclick="wordUnsave('+sattr(tok.w)+')">'+icon('check')+' Gardé</button>'
         : '<button class="btn" onclick="wordSave('+sattr(tok.w)+')">'+icon('star')+' Garder ce mot</button>')+
-      '<button class="btn ghost" onclick="wordPopClose();arSeek('+i+');arToggle()">'+icon('play')+' Lire d\'ici</button>'+
-      '<button class="btn ghost" onclick="wordAsk('+i+')">'+icon('brain')+' Expliquer</button>'+
+      (opts.onPlay?'<button class="btn ghost" onclick="wordPopPlay()">'+icon('play')+' Lire d\'ici</button>':'')+
+      '<button class="btn ghost" onclick="wordPopAsk()">'+icon('brain')+' Expliquer</button>'+
     '</div></div>';
   document.body.insertAdjacentHTML('beforeend',html);
   var pop=document.getElementById('wordPop');
-  var sp=document.querySelector('#arText .arw[data-t="'+i+'"]');
+  var sp=anchor;
   if(sp&&pop){
     var r=sp.getBoundingClientRect(),pw=pop.offsetWidth,ph=pop.offsetHeight;
     var left=Math.min(Math.max(8,r.left+r.width/2-pw/2),window.innerWidth-pw-8);
@@ -4581,12 +4795,10 @@ function wordPop(i,ev){
   }
   if(EN)applyEN(pop);
 }
-function wordAsk(i){
-  var tok=AR.toks[i];if(!tok)return;
-  var sent=AR.text.slice(Math.max(0,AR.text.lastIndexOf('.',tok.s)+1),
-            (AR.text.indexOf('.',tok.e)+1)||AR.text.length).trim();
+function wordPopAsk(){
+  var sent=WP.sentence||'',w=WP.word;if(!w)return;
   wordPopClose();
-  askAI('Lecture',"Dans cette phrase française : « "+sent+" », explique-moi le mot « "+tok.w+" » "+
+  askAI('Vocabulaire',"Dans cette phrase française : « "+sent+" », explique-moi le mot « "+w+" » "+
     "pour un débutant A1 : sa traduction, sa nature grammaticale, et s'il s'agit d'un verbe, son infinitif, "+
     "sa personne et son temps. Donne la prononciation approximative en anglais entre parenthèses, puis 2 exemples simples.");
 }
@@ -4982,13 +5194,13 @@ const BUCKETS=[
  {id:'Fondations',icon:'layers',t:['Alphabet','Accents','Sons','Conjugaison','Grammaire']},
  {id:'Apprendre', icon:'grad',  t:['Leçons','Anatomie']},
  {id:'Épreuves',icon:'book-open',t:['Écoute','Lecture','Écriture','Examen blanc']},
- {id:'Pratiquer', icon:'mic',   t:['Chunks','Prononciation','Blocs','Jeux','Conversation','Examen']},
+ {id:'Pratiquer', icon:'mic',   t:['Chunks','Prononciation','Vidéo','Blocs','Jeux','Conversation','Examen']},
  {id:'Références', icon:'grid',  t:['Vocabulaire','Chiffres & Heure']},
 ];
 const TABIC={'Départ':'home','Mon Profil':'user','Points faibles':'target','Alphabet':'type','Accents':'flag',
  'Sons':'waveform','Grammaire':'book','Leçons':'book-open','Anatomie':'scan','Chunks':'headphones','Prononciation':'mic',
  'Blocs':'layers','Jeux':'grid','Conversation':'message','Examen':'award','Vocabulaire':'grid','Chiffres & Heure':'hash',
- 'Lecture':'book-open','Écriture':'type','Écoute':'headphones','Examen blanc':'award','Conjugaison':'layers'};
+ 'Lecture':'book-open','Écriture':'type','Écoute':'headphones','Examen blanc':'award','Conjugaison':'layers','Vidéo':'play'};
 const ALLTABS=BUCKETS.flatMap(b=>b.t);
 const nav=document.getElementById('nav'),sub=document.getElementById('subnav'),mainEl=document.querySelector('main');
 ALLTABS.forEach(name=>{const d=document.createElement('div');d.className='tab';d.dataset.tab=name;mainEl.appendChild(d);});
@@ -5016,13 +5228,14 @@ function show(name){
   closeMenu();
   if(name!=='Chunks'){try{stopLoop();if(SES.on)sesStop();}catch(e){}}  // no orphaned audio
   try{ecStop();}catch(e){}
+  if(name!=='Vidéo'){try{vidStop();}catch(e){}}
   try{arStop();}catch(e){}   // show() re-renders Lecture + cancels speech; never leave AR half-live
   const b=BUCKETS.find(x=>x.t.includes(name))||BUCKETS[0];
   [...nav.children].forEach(x=>x.classList.toggle('active',x.dataset.bucket===b.id));
   renderSub(b,name);
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===name));
   const t=document.querySelector(`[data-tab="${name}"]`);const first=!t.dataset.loaded;
-  const reload=['Départ','Mon Profil','Leçons','Points faibles','Chunks','Alphabet','Accents','Sons','Jeux','Écoute','Lecture','Écriture','Examen blanc','Conjugaison'];
+  const reload=['Départ','Mon Profil','Leçons','Points faibles','Chunks','Alphabet','Accents','Sons','Jeux','Écoute','Lecture','Écriture','Examen blanc','Conjugaison','Vidéo'];
   if(first||reload.includes(name)){t.innerHTML=TABS[name]();t.dataset.loaded=1;}
   injectFS(t);
   if(name==='Vocabulaire'&&first)initFC();
