@@ -634,6 +634,28 @@
   .mk-total.fail{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--card2))}
   .mk-big{font-size:34px;font-weight:800;color:var(--ink)}
   .mk-verdict{font-weight:700;font-size:var(--f-sm)}
+  /* ---- click-a-word breakdown ---- */
+  .arw.kept{box-shadow:inset 0 -2px 0 0 var(--good)}
+  .wordpop{position:fixed;z-index:120;width:min(310px,calc(100vw - 16px));padding:13px 14px;
+    background:var(--card);border:1px solid var(--line2);border-radius:var(--r-lg);box-shadow:var(--sh-lg)}
+  .wp-x{position:absolute;top:6px;right:8px;background:none;border:0;color:var(--faint);
+    font-size:19px;line-height:1;cursor:pointer;padding:3px}
+  .wp-x:hover{color:var(--ink)}
+  .wp-head{display:flex;align-items:center;gap:9px;padding-right:18px}
+  .wp-w{font-size:var(--f-xl);font-weight:800;color:var(--accent)}
+  .wp-gloss{margin-top:5px;font-size:var(--f-md);font-weight:700;color:var(--ink)}
+  .wp-gloss.none{font-weight:600;font-style:italic;color:var(--faint);font-size:var(--f-sm)}
+  .wp-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:9px}
+  .wp-chip{font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;
+    background:color-mix(in srgb,var(--bc) 22%,transparent);color:var(--bc);
+    border:1px solid color-mix(in srgb,var(--bc) 45%,transparent)}
+  .wp-note{font-size:11px;color:var(--muted);font-weight:600}
+  .wp-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:11px}
+  .wp-acts .btn{padding:6px 10px;font-size:12px}
+  @media(max-width:640px){
+    .wordpop{left:8px!important;right:8px;width:auto;
+      top:auto!important;bottom:12px;border-radius:var(--r-xl)}
+  }
   .buildstamp{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);
     font-size:11px;color:var(--faint);line-height:1.5}
   .buildstamp b{color:var(--muted);font-variant-numeric:tabular-nums}
@@ -4156,6 +4178,421 @@ function readCheck(){readShown=true;readSaveSess();
   p.q.forEach((qq,i)=>{if(readAns[i]!==qq.a)addWeak('Lecture · '+p.title,qq.q+' → '+qq.o[qq.a]);});
   progSave();gamesRenderLE();
 }
+/* ==================== LEXIQUE - click-a-word breakdown ====================
+   Built once at startup by harvesting what the app already knows, cheapest and
+   most precise source first:
+     1. ANAT      - hand-written [word, gloss, part-of-speech] inside 101 sentences
+     2. BBEX      - 146 words already tagged by grammatical role for the block game
+     3. CONJ_P    - every conjugated form of etre/avoir/aller/faire -> lemma + person
+     4. VOC       - 362 vocabulary pairs
+     5. LEXCORE   - the A1 function words below: articles, pronouns, prepositions,
+                    question words, negation. Highest-frequency, so the ones a
+                    beginner clicks most, and the ones no vocabulary list bothers with.
+   Anything still unknown falls through to Ask AI rather than guessing. */
+const LEXCORE={
+ // articles & determiners
+ 'le':['the','art','masculin singulier'],'la':['the','art','féminin singulier'],
+ 'les':['the','art','pluriel'],"l'":['the','art','devant une voyelle'],
+ 'un':['a / one','art','masculin'],'une':['a / one','art','féminin'],
+ 'des':['some','art','pluriel'],'du':['some / of the','art','de + le'],
+ 'au':['to the / at the','prep','à + le'],'aux':['to the','prep','à + les'],
+ // pronouns
+ 'je':['I','pron','1re personne'],"j'":['I','pron','devant une voyelle'],
+ 'tu':['you','pron','2e personne, familier'],'il':['he / it','pron','3e personne masculin'],
+ 'elle':['she / it','pron','3e personne féminin'],'on':['we / one','pron','très courant à l\'oral'],
+ 'nous':['we / us','pron','1re personne pluriel'],'vous':['you','pron','pluriel ou politesse'],
+ 'ils':['they','pron','masculin pluriel'],'elles':['they','pron','féminin pluriel'],
+ 'me':['me / myself','pron','complément'],"m'":['me / myself','pron','devant une voyelle'],
+ 'te':['you / yourself','pron','complément'],"t'":['you / yourself','pron','devant une voyelle'],
+ 'se':['himself / herself','pron','verbe pronominal'],"s'":['himself / herself','pron','devant une voyelle'],
+ 'lui':['him / to him','pron','complément'],'leur':['to them','pron','complément'],
+ 'moi':['me','pron','forme accentuée'],'toi':['you','pron','forme accentuée'],
+ 'ce':['this / it','pron','démonstratif'],"c'":['it / this','pron','devant une voyelle'],
+ 'ça':['that / it','pron','familier'],'y':['there','pron','remplace un lieu'],
+ 'en':['of it / some','pron','ou préposition : in'],
+ // possessives
+ 'mon':['my','art','masculin'],'ma':['my','art','féminin'],'mes':['my','art','pluriel'],
+ 'ton':['your','art','masculin'],'ta':['your','art','féminin'],'tes':['your','art','pluriel'],
+ 'son':['his / her','art','masculin'],'sa':['his / her','art','féminin'],'ses':['his / her','art','pluriel'],
+ 'notre':['our','art','singulier'],'nos':['our','art','pluriel'],
+ 'votre':['your','art','singulier'],'vos':['your','art','pluriel'],'leurs':['their','art','pluriel'],
+ // questions
+ 'qui':['who','q','mot interrogatif'],'que':['what / that','q','mot interrogatif'],
+ "qu'":['what','q','devant une voyelle'],'quoi':['what','q','après une préposition'],
+ 'où':['where','q','lieu'],'quand':['when','q','temps'],'comment':['how','q','manière'],
+ 'pourquoi':['why','q','raison'],'combien':['how much / how many','q','quantité'],
+ 'quel':['which / what','q','masculin'],'quelle':['which / what','q','féminin'],
+ 'quels':['which','q','masculin pluriel'],'quelles':['which','q','féminin pluriel'],
+ // negation
+ 'ne':['not','neg','1re partie de la négation'],"n'":['not','neg','devant une voyelle'],
+ 'pas':['not','neg','2e partie : ne … pas'],'plus':['no more / more','neg','ne … plus'],
+ 'jamais':['never','neg','ne … jamais'],'rien':['nothing','neg','ne … rien'],
+ 'personne':['nobody','neg','ne … personne'],
+ // prepositions
+ 'à':['to / at / in','prep','lieu ou heure'],'de':['of / from','prep','appartenance ou origine'],
+ "d'":['of / from','prep','devant une voyelle'],'dans':['in / inside','prep','lieu'],
+ 'sur':['on','prep','lieu'],'sous':['under','prep','lieu'],'avec':['with','prep','accompagnement'],
+ 'sans':['without','prep','manque'],'pour':['for / in order to','prep','but'],
+ 'par':['by / through','prep','moyen'],'chez':['at the home of','prep','personne'],
+ 'vers':['towards / around','prep','direction'],'entre':['between','prep','position'],
+ 'devant':['in front of','prep','position'],'derrière':['behind','prep','position'],
+ 'près':['near','prep','près de'],'depuis':['since / for','prep','durée'],
+ 'pendant':['during','prep','durée'],'avant':['before','prep','temps'],'après':['after','prep','temps'],
+ // conjunctions
+ 'et':['and','phr','addition'],'ou':['or','phr','choix'],'mais':['but','phr','opposition'],
+ 'donc':['so / therefore','phr','conséquence'],'car':['because','phr','raison'],
+ 'si':['if','phr','condition'],'comme':['as / like','phr','comparaison'],
+ // adverbs
+ 'très':['very','adv','intensité'],'bien':['well','adv','manière'],'mal':['badly','adv','manière'],
+ 'aussi':['also / too','adv','addition'],'encore':['again / still','adv','répétition'],
+ 'déjà':['already','adv','temps'],'toujours':['always','adv','fréquence'],
+ 'souvent':['often','adv','fréquence'],'ici':['here','adv','lieu'],'là':['there','adv','lieu'],
+ 'maintenant':['now','adv','temps'],"aujourd'hui":['today','adv','temps'],
+ 'demain':['tomorrow','adv','temps'],'hier':['yesterday','adv','temps'],
+ 'beaucoup':['a lot','adv','quantité'],'peu':['little','adv','quantité'],
+ 'trop':['too much','adv','quantité'],'assez':['enough / quite','adv','quantité'],
+ 'vite':['fast','adv','manière'],'ensuite':['then / next','adv','séquence'],
+ "d'abord":['first','adv','séquence'],'enfin':['finally','adv','séquence'],
+ // very common verb forms beyond the four engine verbs
+ 'peux':['can','verb','pouvoir · je/tu · présent'],'peut':['can','verb','pouvoir · il/elle · présent'],
+ 'pouvez':['can','verb','pouvoir · vous · présent'],'veux':['want','verb','vouloir · je/tu · présent'],
+ 'veut':['wants','verb','vouloir · il/elle · présent'],'voulez':['want','verb','vouloir · vous · présent'],
+ 'voudrais':['would like','verb','vouloir · conditionnel · poli'],
+ 'dois':['must','verb','devoir · je/tu · présent'],'doit':['must','verb','devoir · il/elle · présent'],
+ 'sais':['know','verb','savoir · je/tu · présent'],'sait':['knows','verb','savoir · il/elle · présent'],
+ 'parle':['speak','verb','parler · je/il/elle · présent'],'parles':['speak','verb','parler · tu · présent'],
+ 'parlez':['speak','verb','parler · vous · présent'],'habite':['live','verb','habiter · je/il/elle · présent'],
+ 'habites':['live','verb','habiter · tu · présent'],'travaille':['work','verb','travailler · je/il/elle · présent'],
+ 'aime':['like / love','verb','aimer · je/il/elle · présent'],'aimes':['like','verb','aimer · tu · présent'],
+ 'prends':['take','verb','prendre · je/tu · présent'],'prend':['takes','verb','prendre · il/elle · présent'],
+ 'viens':['come','verb','venir · je/tu · présent'],'vient':['comes','verb','venir · il/elle · présent'],
+ 'était':['was','verb','être · imparfait'],'avait':['had','verb','avoir · imparfait'],
+ 'faisait':['was doing','verb','faire · imparfait'],
+};
+/* The A1 content layer: every noun, verb and adjective the reading passages and
+   listening documents actually use that no other source covered. Written against
+   the real gap list rather than a generic frequency list. */
+const LEXA1={
+ // --- nouns: places, things, people ---
+ 'matin':['morning','noun','le matin'],'soir':['evening','noun','le soir'],'soirs':['evenings','noun','pluriel'],
+ 'jour':['day','noun','le jour'],'jours':['days','noun','pluriel'],'semaine':['week','noun','la semaine'],
+ 'semaines':['weeks','noun','pluriel'],'mois':['month','noun','invariable'],'année':['year','noun',"l'année"],
+ 'week-end':['weekend','noun','le week-end'],'lendemain':['the next day','noun','le lendemain'],
+ 'fois':['time(s)','noun','deux fois = twice'],'longtemps':['a long time','adv','durée'],
+ 'numéro':['number','noun','le numéro'],'minutes':['minutes','noun','pluriel'],
+ 'trente':['thirty','art','nombre'],'quarante':['forty','art','nombre'],'cinquante':['fifty','art','nombre'],
+ 'cent':['hundred','art','nombre'],'cents':['hundreds','art','six cents = 600'],
+ 'train':['train','noun','le train'],'bus':['bus','noun','le bus'],'quai':['platform','noun','le quai'],
+ 'voie':['track / platform','noun','la voie'],'billet':['ticket','noun','le billet'],
+ 'guichet':['ticket desk','noun','le guichet'],'voyage':['trip','noun','le voyage'],
+ 'trajet':['journey','noun','le trajet'],'départ':['departure','noun','le départ'],
+ 'vol':['flight','noun','le vol'],'station':['station','noun','la station'],
+ 'circulation':['traffic','noun','la circulation'],'horaires':['timetable','noun','les horaires'],
+ 'maison':['house','noun','la maison'],'appartement':['flat / apartment','noun',"l'appartement"],
+ 'appartements':['flats','noun','pluriel'],'studio':['studio flat','noun','le studio'],
+ 'logement':['housing','noun','le logement'],'chambre':['bedroom / room','noun','la chambre'],
+ 'pièce':['room','noun','la pièce'],'pièces':['rooms','noun','pluriel'],
+ 'salon':['living room','noun','le salon'],'cuisine':['kitchen','noun','la cuisine'],
+ 'porte':['door','noun','la porte'],'portes':['doors','noun','pluriel'],
+ 'fenêtre':['window','noun','la fenêtre'],'jardin':['garden','noun','le jardin'],
+ 'étage':['floor / storey','noun',"l'étage"],'étages':['floors','noun','pluriel'],
+ 'quartier':['district','noun','le quartier'],'centre':['centre','noun','le centre'],
+ 'parc':['park','noun','le parc'],'banc':['bench','noun','le banc'],
+ 'hôtel':['hotel','noun',"l'hôtel"],'bureau':['office / desk','noun','le bureau'],
+ 'magasin':['shop','noun','le magasin'],'supermarché':['supermarket','noun','le supermarché'],
+ 'banque':['bank','noun','la banque'],'poste':['post office','noun','la poste'],
+ 'pharmacie':['chemist','noun','la pharmacie'],'cinéma':['cinema','noun','le cinéma'],
+ 'musée':['museum','noun','le musée'],'école':['school','noun',"l'école"],
+ 'cours':['class / lesson','noun','le cours'],'caisse':['checkout','noun','la caisse'],
+ 'rayon':['aisle','noun','le rayon'],'cabinet':['surgery / practice','noun','le cabinet'],
+ 'côté':['side','noun','à côté de = next to'],'gauche':['left','noun','à gauche'],
+ 'lieu':['place','noun','au lieu de = instead of'],'place':['seat / square','noun','la place'],
+ 'paysage':['landscape','noun','le paysage'],'pied':['foot','noun','à pied = on foot'],
+ 'tête':['head','noun','la tête'],'chose':['thing','noun','la chose'],'choses':['things','noun','pluriel'],
+ // --- people ---
+ 'famille':['family','noun','la famille'],'gens':['people','noun','toujours pluriel'],
+ 'ami':['friend','noun',"l'ami"],'colocataire':['flatmate','noun','le/la colocataire'],
+ 'médecin':['doctor','noun','le médecin'],'docteur':['doctor','noun','titre'],
+ 'secrétaire':['secretary','noun','le/la secrétaire'],'professeur':['teacher','noun','le professeur'],
+ 'professeure':['teacher','noun','féminin'],'étudiante':['student','noun','féminin'],
+ 'serveur':['waiter','noun','le serveur'],'vendeur':['shop assistant','noun','le vendeur'],
+ 'vendeurs':['shop assistants','noun','pluriel'],'employé':['employee','noun',"l'employé"],
+ 'client':['customer','noun','le client'],'clients':['customers','noun','pluriel'],
+ 'réceptionniste':['receptionist','noun','le/la réceptionniste'],
+ 'responsable':['manager','noun','le/la responsable'],'personne':['person','noun','la personne'],
+ 'personnes':['people','noun','pluriel'],'chien':['dog','noun','le chien'],
+ 'oiseaux':['birds','noun','pluriel de oiseau'],'madame':['madam','noun','politesse'],
+ 'mesdames':['ladies','noun','politesse'],'messieurs':['gentlemen','noun','politesse'],
+ // --- food & shopping ---
+ 'déjeuner':['lunch','noun','le déjeuner'],'petit-déjeuner':['breakfast','noun','le petit-déjeuner'],
+ 'dîner':['dinner','noun','le dîner'],'baguette':['baguette','noun','la baguette'],
+ 'fromage':['cheese','noun','le fromage'],'beurre':['butter','noun','le beurre'],
+ 'lait':['milk','noun','le lait'],'riz':['rice','noun','le riz'],'œufs':['eggs','noun','pluriel'],
+ 'tomates':['tomatoes','noun','pluriel'],'poulet':['chicken','noun','le poulet'],
+ 'fruits':['fruit','noun','pluriel'],'légumes':['vegetables','noun','pluriel'],
+ 'kilo':['kilo','noun','le kilo'],'kilos':['kilos','noun','pluriel'],
+ 'sandwich':['sandwich','noun','le sandwich'],'frigo':['fridge','noun','familier'],
+ 'liste':['list','noun','la liste'],'promotion':['special offer','noun','la promotion'],
+ // --- objects & admin ---
+ 'clé':['key','noun','la clé'],'passeport':['passport','noun','le passeport'],
+ 'téléphone':['telephone','noun','le téléphone'],'journal':['newspaper','noun','le journal'],
+ 'papier':['paper','noun','le papier'],'annonce':['advertisement','noun',"l'annonce"],
+ 'annonces':['adverts','noun','pluriel'],'contrat':['contract','noun','le contrat'],
+ 'ordonnance':['prescription','noun',"l'ordonnance"],'réservation':['booking','noun','la réservation'],
+ 'rendez-vous':['appointment','noun','invariable'],'inscriptions':['registrations','noun','pluriel'],
+ 'service':['service / shift','noun','le service'],'décision':['decision','noun','la décision'],
+ 'nom':['name / surname','noun','le nom'],'visite':['visit','noun','la visite'],
+ 'nuits':['nights','noun','pluriel'],'anniversaire':['birthday','noun',"l'anniversaire"],
+ 'fête':['party','noun','la fête'],'musique':['music','noun','la musique'],
+ 'football':['football','noun','le football'],'promenade':['walk','noun','la promenade'],
+ 'pique-nique':['picnic','noun','le pique-nique'],'tableaux':['paintings','noun','pluriel'],
+ 'progrès':['progress','noun','invariable'],'début':['beginning','noun','au début = at first'],
+ 'manteau':['coat','noun','le manteau'],'écharpe':['scarf','noun',"l'écharpe"],
+ 'gants':['gloves','noun','pluriel'],'douche':['shower','noun','la douche'],
+ 'rhume':['a cold','noun','le rhume'],'internet':['internet','noun','sur Internet'],
+ 'amitiés':['best wishes','phr','fin de lettre'],'attention':['attention','noun','faire attention'],
+ 'destination':['destination','noun','à destination de = bound for'],
+ 'fermeture':['closing','noun','la fermeture'],'plupart':['most','noun','la plupart de'],
+ 'suite':['rest / sequel','noun','tout de suite = right away'],
+ // --- adjectives ---
+ 'petit':['small','adj','masculin'],'petite':['small','adj','féminin'],
+ 'grand':['big / tall','adj','masculin'],'grande':['big','adj','féminin'],
+ 'premier':['first','adj','masculin'],'deuxième':['second','adj','ordinal'],
+ 'dernier':['last','adj','masculin'],'prochain':['next','adj','masculin'],
+ 'suivant':['following','adj','masculin'],'suivante':['following','adj','féminin'],
+ 'nouveau':['new','adj','masculin'],'meilleur':['best / better','adj','masculin'],
+ 'meilleure':['best','adj','féminin'],'noir':['black','adj','masculin'],
+ 'claire':['bright / light','adj','féminin'],'lumineuse':['bright','adj','féminin'],
+ 'calme':['quiet','adj','invariable'],'propre':['own / clean','adj','avant le nom : own'],
+ 'vide':['empty','adj','invariable'],'malade':['ill','adj','invariable'],
+ 'fatigué':['tired','adj','masculin'],'fatiguée':['tired','adj','féminin'],
+ 'contente':['happy','adj','féminin'],'désolée':['sorry','adj','féminin'],
+ 'difficile':['difficult','adj','invariable'],'intéressante':['interesting','adj','féminin'],
+ 'ennuyeux':['boring','adj','masculin'],'italien':['Italian','adj','masculin'],
+ 'meublé':['furnished','adj','masculin'],'parfait':['perfect','adj','masculin'],
+ 'rapides':['fast','adj','pluriel'],'différents':['different','adj','pluriel'],
+ 'retardé':['delayed','adj','participe'],'prévu':['planned','adj','participe'],
+ 'bloqué':['stuck','adj','participe'],'assise':['seated','adj','féminin'],
+ 'servi':['served','adj','participe'],'signé':['signed','adj','participe'],
+ 'chers':['dear','adj','pluriel · début de lettre'],
+ // --- determiners & quantity ---
+ 'chaque':['each','art','invariable'],'tous':['all','art','masculin pluriel'],
+ 'toute':['all / whole','art','féminin'],'plusieurs':['several','art','invariable'],
+ 'quelque':['some','art','quelque chose = something'],'cet':['this','art','devant une voyelle'],
+ 'même':['same / even','adj','le même / même si'],'seulement':['only','adv','restriction'],
+ 'presque':['almost','adv','quantité'],'ensemble':['together','adv','manière'],
+ 'alors':['so / then','adv','conséquence'],'mieux':['better','adv','comparatif de bien'],
+ 'malheureusement':['unfortunately','adv','opinion'],'finalement':['finally','adv','séquence'],
+ 'rapidement':['quickly','adv','manière'],'oui':['yes','phr','réponse'],
+ // --- verbs: infinitives ---
+ 'voir':['to see','verb','infinitif'],'venir':['to come','verb','infinitif'],
+ 'lire':['to read','verb','infinitif'],'écouter':['to listen','verb','infinitif'],
+ 'travailler':['to work','verb','infinitif'],'jouer':['to play','verb','infinitif'],
+ 'sortir':['to go out','verb','infinitif'],'rester':['to stay','verb','infinitif'],
+ 'partir':['to leave','verb','infinitif'],'chercher':['to look for','verb','infinitif'],
+ 'reposer':['to rest','verb','se reposer'],'accueillir':['to welcome','verb','infinitif'],
+ 'répondre':['to answer','verb','infinitif'],'retourner':['to go back','verb','infinitif'],
+ 'prévenir':['to let (someone) know','verb','infinitif'],'changer':['to change','verb','infinitif'],
+ 'excuser':['to excuse','verb','infinitif'],'rendre':['to give back','verb','rendre visite = to visit'],
+ 'plaire':['to please','verb','ça me plaît = I like it'],
+ // --- verbs: present ---
+ 'demande':['asks','verb','demander · présent'],'donne':['gives','verb','donner · présent'],
+ 'apporte':['brings','verb','apporter · présent'],'monte':['goes up','verb','monter · présent'],
+ 'rentre':['goes home','verb','rentrer · présent'],'achète':['buys','verb','acheter · présent'],
+ 'répond':['answers','verb','répondre · présent'],'trouve':['finds','verb','trouver · présent'],
+ 'part':['leaves','verb','partir · présent'],'partira':['will leave','verb','partir · futur'],
+ 'mangent':['eat','verb','manger · ils · présent'],'parlent':['speak','verb','parler · ils · présent'],
+ 'lit':['reads','verb','lire · présent'],'dure':['lasts','verb','durer · présent'],
+ 'écoute':['listens','verb','écouter · présent'],'sent':['feels','verb','se sentir · présent'],
+ 'tousse':['coughs','verb','tousser · présent'],'propose':['offers','verb','proposer · présent'],
+ 'conseille':['advises','verb','conseiller · présent'],'ouvre':['opens','verb','ouvrir · présent'],
+ 'écrit':['writes','verb','écrire · présent'],'indique':['points out','verb','indiquer · présent'],
+ 'prépare':['prepares','verb','préparer · présent'],'présente':['introduces','verb','présenter · présent'],
+ 'pense':['thinks','verb','penser · présent'],'commande':['orders','verb','commander · présent'],
+ 'commencent':['begin','verb','commencer · ils · présent'],'ferme':['closes','verb','fermer · présent'],
+ 'tournez':['turn','verb','tourner · vous · impératif'],'corrige':['correct','verb','corriger · présent'],
+ 'confirme':['confirm','verb','confirmer · présent'],'rappelle':['call back','verb','rappeler · impératif'],
+ 'désirez':['would like','verb','désirer · vous · présent'],'prions':['request','verb','prier · nous · présent'],
+ 'voudrait':['would like','verb','vouloir · conditionnel'],'vis':['live','verb','vivre · je · présent'],
+ // --- verbs: past & imperfect ---
+ 'allé':['gone','verb','aller · participe passé'],'allée':['gone','verb','accord féminin'],
+ 'mangé':['eaten','verb','manger · participe passé'],'acheté':['bought','verb','acheter · participe'],
+ 'visité':['visited','verb','visiter · participe'],'trouvé':['found','verb','trouver · participe'],
+ 'trouvés':['found','verb','accord pluriel'],'décidé':['decided','verb','décider · participe'],
+ 'resté':['stayed','verb','rester · participe'],'rentrées':['returned','verb','accord féminin pluriel'],
+ 'téléphoné':['phoned','verb','téléphoner · participe'],'arrivée':['arrived','verb','arriver · accord féminin'],
+ 'partie':['left','verb','partir · accord féminin'],'plu':['pleased','verb','plaire · participe'],
+ 'était':['was','verb','être · imparfait'],'étaient':['were','verb','être · imparfait pluriel'],
+ 'devait':['had to','verb','devoir · imparfait'],'pensait':['thought','verb','penser · imparfait'],
+ 'voulait':['wanted','verb','vouloir · imparfait'],'venait':['was coming','verb','venir · imparfait'],
+ 'partait':['was leaving','verb','partir · imparfait'],'parlaient':['were speaking','verb','parler · imparfait'],
+ 'connaissais':['knew','verb','connaître · imparfait'],'comprenais':['understood','verb','comprendre · imparfait'],
+ 'déçue':['disappointed','adj','décevoir · accord féminin'],
+ 'frères':['brothers','noun','pluriel de frère'],'sœurs':['sisters','noun','pluriel de sœur'],
+ 'habitent':['live','verb','habiter · ils · présent'],'paye':['pays','verb','payer · présent'],
+ 'rouge':['red','adj','invariable'],'métro':['underground / metro','noun','le métro'],
+ 'marché':['market','noun','le marché'],'gare':['station','noun','la gare'],
+ 'parler':['to speak','verb','infinitif'],'apprend':['learns','verb','apprendre · présent'],
+ 'apprends':['learn','verb','apprendre · je/tu · présent'],'tard':['late','adv','temps'],
+ 'non':['no','phr','réponse'],'manger':['to eat','verb','infinitif'],
+ 'appelle':['call / am called','verb',"s'appeler · présent"],
+ 'appelles':['call','verb',"s'appeler · tu · présent"],
+ 'appelez':['call','verb',"appeler · vous · présent"],
+ 'appelons':['call','verb',"appeler · nous · présent"],
+ 'lève':['get up / raise','verb','se lever · présent'],
+ 'habille':['get dressed','verb',"s'habiller · présent"],
+ 'couche':['go to bed','verb','se coucher · présent'],
+ 'midi':['midday','noun','à midi'],'minuit':['midnight','noun','à minuit'],
+ 'parce':['because','phr','toujours « parce que »'],
+ 'excusez':['excuse','verb','excuser · vous · impératif'],
+ 'aura':['will have','verb','avoir · futur'],'fera':['will be / will do','verb','faire · futur'],
+};
+const LEXNAME=['Paul','Sophie','Marie','Camille','Marc','Julien','Léa','Julie','Sarah','Thomas','Nadia','Omar',
+ 'Karim','Antoine','Aïcha','Dubois','Martin','Leroy','Dupont','Lyon','Paris','Anvers','Gand','Bruxelles',
+ 'Ixelles','Casablanca','Belgique','Nice','France','Cinquantenaire','Renaissance','Jardin','Sablon'];
+var LEX=null;
+function lexKey(w){return String(w).toLowerCase().replace(/[\u2019]/g,"'").trim();}
+function lexStrip(w){return lexKey(w).normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
+function lexAdd(ix,w,gloss,pos,note,src){
+  var k=lexKey(w);if(!k||ix[k])return;
+  ix[k]={w:w,gloss:gloss,pos:pos||'',note:note||'',src:src};
+}
+function lexBuild(){
+  if(LEX)return LEX;
+  var ix={};
+  // 1. ANAT - richest: word, gloss and role, written by hand
+  try{Object.keys(ANAT).forEach(function(sent){
+    (ANAT[sent].p||[]).forEach(function(t){lexAdd(ix,t[0],t[1],t[2]||'',"dans « "+sent+" »",'anat');});
+  });}catch(e){}
+  // 2. CONJ_P - conjugated forms carry person + lemma
+  try{CONJ_P.forEach(function(v){v.f.forEach(function(fm){
+    lexAdd(ix,fm[1],v.en,'verb',v.v+' · '+fm[0]+' · présent','conj');});});}catch(e){}
+  // 3. BBEX - role tags from the block builder
+  try{BBEX.forEach(function(e){[].concat(e.b||[],e.d||[]).forEach(function(p){
+    var k=lexKey(p[0]);if(ix[k])return;
+    lexAdd(ix,p[0],'',p[1]||'',"rôle : "+((BBT[p[1]]||{}).l||p[1]),'bbex');});});}catch(e){}
+  // 4. VOC - plain translations
+  try{Object.keys(VOC).forEach(function(cat){VOC[cat].forEach(function(r){
+    lexAdd(ix,r[0],r[1],'',cat,'voc');});});}catch(e){}
+  // 5. LEXA1 - the content words the passages actually use
+  Object.keys(LEXA1).forEach(function(k){var v=LEXA1[k];
+    var e=ix[k];
+    if(e&&e.gloss){if(!e.pos)e.pos=v[1];return;}
+    ix[k]={w:k,gloss:v[0],pos:v[1],note:v[2],src:'a1'};});
+  // 6. proper nouns - named, not glossed
+  LEXNAME.forEach(function(n){var k=lexKey(n);
+    if(!ix[k]||!ix[k].gloss)ix[k]={w:n,gloss:'',pos:'noun',note:'nom propre',src:'name'};});
+  // 7. LEXCORE - the function words
+  Object.keys(LEXCORE).forEach(function(k){
+    var v=LEXCORE[k];var e=ix[k];
+    if(e&&e.gloss){e.note=e.note||v[2];if(!e.pos)e.pos=v[1];return;}
+    ix[k]={w:k,gloss:v[0],pos:v[1],note:v[2],src:'core'};
+  });
+  // accent-stripped aliases so a mistyped or odd token still resolves
+  Object.keys(ix).forEach(function(k){var a=lexStrip(k);if(a!==k&&!ix[a])ix[a]=ix[k];});
+  LEX=ix;return LEX;
+}
+function lexLook(word){
+  var ix=lexBuild(),k=lexKey(word);
+  /* A role-only hit (BBEX tags carry a part of speech but no translation) must NOT
+     short-circuit the fallbacks below - keep it and let elision supply the meaning. */
+  var bare=ix[k]||ix[lexStrip(k)]||null;
+  if(bare&&(bare.gloss||bare.src==='name'))return bare;
+  // elision: m'appelle -> the verb half first (it carries the meaning), then the pronoun
+  var m=k.match(/^([a-zà-ÿ]+)'(.+)$/);
+  if(m){
+    var v=ix[m[2]]||ix[lexStrip(m[2])];
+    if(v&&v.gloss)return {w:word,gloss:v.gloss,pos:(bare&&bare.pos)||v.pos,
+      note:(v.note?v.note+' · ':'')+"élision : "+m[1]+"' + "+m[2],src:'elision'};
+    if(v)return v;
+    if(ix[m[1]+"'"])return ix[m[1]+"'"];
+  }
+  // hyphenated compound: resolve the parts. The -t- in "demande-t-elle" is euphonic, not a word.
+  if(k.indexOf('-')>0){
+    var parts=k.split('-').filter(function(x){return x&&x!=='t';});
+    var subs=parts.map(function(p){return ix[p]||ix[lexStrip(p)];});
+    if(subs.length>1&&subs.every(function(x){return x&&x.gloss;})){
+      return {w:word,gloss:subs.map(function(x){return x.gloss;}).join(' + '),
+              pos:subs[0].pos,note:'composé : '+parts.join(' + '),src:'compound'};
+    }
+  }
+  return bare;   // role-only is still better than nothing
+}
+function lexPos(p){return (BBT[p]||{}).l||p||'';}
+/* ---- saved words ---- */
+function myWords(){PROG.myWords=PROG.myWords||{};return PROG.myWords;}
+function wordSaved(w){return !!myWords()[lexKey(w)];}
+function wordSave(w){
+  var e=lexLook(w),k=lexKey(w);
+  myWords()[k]={w:w,gloss:e?e.gloss:'',pos:e?e.pos:'',when:new Date().toISOString()};
+  progSave();wordPopClose();arPaintSaved();
+}
+function wordUnsave(w){delete myWords()[lexKey(w)];progSave();wordPopClose();arPaintSaved();}
+function arPaintSaved(){
+  var c=document.getElementById('arSaved');
+  if(c)c.textContent=Object.keys(myWords()).length+' mot'+(Object.keys(myWords()).length===1?'':'s')+' gardé'+(Object.keys(myWords()).length===1?'':'s');
+  document.querySelectorAll('#arText .arw').forEach(function(sp){
+    var t=AR.toks[+sp.dataset.t];if(t)sp.classList.toggle('kept',wordSaved(t.w));
+  });
+}
+/* ---- the popup ---- */
+function wordPopClose(){var p=document.getElementById('wordPop');if(p)p.remove();}
+function wordPop(i,ev){
+  if(ev)ev.stopPropagation();
+  wordPopClose();
+  var tok=AR.toks[i];if(!tok)return;
+  var e=lexLook(tok.w),saved=wordSaved(tok.w);
+  var pos=e&&e.pos?lexPos(e.pos):'';
+  var body=e&&e.gloss
+    ? '<div class="wp-gloss">'+esc(e.gloss)+'</div>'
+    : (e&&e.src==='name'
+        ? '<div class="wp-gloss none">nom propre — rien à traduire</div>'
+        : '<div class="wp-gloss none">pas encore dans le lexique A1 — appuie sur Expliquer</div>');
+  var meta=[];
+  if(pos)meta.push('<span class="wp-chip" style="--bc:'+(((BBT[e.pos]||{}).c)||'var(--fr)')+'">'+esc(pos)+'</span>');
+  if(e&&e.note)meta.push('<span class="wp-note">'+esc(e.note)+'</span>');
+  var html='<div class="wordpop" id="wordPop" onclick="event.stopPropagation()">'+
+    '<button class="wp-x" onclick="wordPopClose()" aria-label="Fermer">×</button>'+
+    '<div class="wp-head"><b class="wp-w">'+esc(tok.w)+'</b>'+
+      '<button class="say" aria-label="Écouter le mot" onclick="say('+sattr(tok.w)+',{rate:0.75})">'+SPK+'</button></div>'+
+    body+
+    (meta.length?'<div class="wp-meta">'+meta.join('')+'</div>':'')+
+    '<div class="wp-acts">'+
+      (saved
+        ? '<button class="btn ghost" onclick="wordUnsave('+sattr(tok.w)+')">'+icon('check')+' Gardé</button>'
+        : '<button class="btn" onclick="wordSave('+sattr(tok.w)+')">'+icon('star')+' Garder ce mot</button>')+
+      '<button class="btn ghost" onclick="wordPopClose();arSeek('+i+');arToggle()">'+icon('play')+' Lire d\'ici</button>'+
+      '<button class="btn ghost" onclick="wordAsk('+i+')">'+icon('brain')+' Expliquer</button>'+
+    '</div></div>';
+  document.body.insertAdjacentHTML('beforeend',html);
+  var pop=document.getElementById('wordPop');
+  var sp=document.querySelector('#arText .arw[data-t="'+i+'"]');
+  if(sp&&pop){
+    var r=sp.getBoundingClientRect(),pw=pop.offsetWidth,ph=pop.offsetHeight;
+    var left=Math.min(Math.max(8,r.left+r.width/2-pw/2),window.innerWidth-pw-8);
+    /* the app header is sticky, so "above the word" must clear its bottom edge,
+       not just the viewport top, or the popup lands underneath it */
+    var hdr=document.querySelector('header');
+    var floor=(hdr?hdr.getBoundingClientRect().bottom:0)+8;
+    var top=r.top-ph-10;
+    if(top<floor)top=r.bottom+10;
+    if(top+ph>window.innerHeight-8)top=Math.max(floor,window.innerHeight-ph-8);
+    pop.style.left=left+'px';pop.style.top=top+'px';
+  }
+  if(EN)applyEN(pop);
+}
+function wordAsk(i){
+  var tok=AR.toks[i];if(!tok)return;
+  var sent=AR.text.slice(Math.max(0,AR.text.lastIndexOf('.',tok.s)+1),
+            (AR.text.indexOf('.',tok.e)+1)||AR.text.length).trim();
+  wordPopClose();
+  askAI('Lecture',"Dans cette phrase française : « "+sent+" », explique-moi le mot « "+tok.w+" » "+
+    "pour un débutant A1 : sa traduction, sa nature grammaticale, et s'il s'agit d'un verbe, son infinitif, "+
+    "sa personne et son temps. Donne la prononciation approximative en anglais entre parenthèses, puis 2 exemples simples.");
+}
+document.addEventListener('click',function(){wordPopClose();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')wordPopClose();});
+
 /* ==================== ASSISTED READING (karaoke) ====================
    Word-level highlight synced to the voice. Primary path = the utterance's own
    boundary events (real engine positions, sample-accurate). Fallback = estimated
@@ -4166,7 +4603,7 @@ var AR={on:false,paused:false,hard:false,ti:-1,toks:[],text:'',utt:null,
         est:null,estI:0,gotB:false,armTimer:null,keep:null,rate:0.85,vol:1};
 try{AR.rate=parseFloat(localStorage.getItem('frar_rate'))||0.85;
     AR.vol=parseFloat(localStorage.getItem('frar_vol'));if(isNaN(AR.vol))AR.vol=1;}catch(e){}
-function arTokenize(t){var o=[],re=/[\p{L}\p{N}]+(?:[’'][\p{L}]+)*/gu,m;
+function arTokenize(t){var o=[],re=/[\p{L}\p{N}]+(?:[-\u2019'][\p{L}\p{N}]+)*/gu,m;
   while((m=re.exec(t))!==null)o.push({s:m.index,e:m.index+m[0].length,w:m[0]});return o;}
 function arSync(){var p=readPassage();
   if(AR.text!==p.text){AR.text=p.text;AR.toks=arTokenize(p.text);AR.ti=-1;}return p;}
@@ -4180,7 +4617,7 @@ function arHTML(t){var k=arTokenize(t),out='<p class="ar-p">',last=0;
       out+=esc(parts[0].replace(/\s+$/,''));
       for(var g=1;g<parts.length;g++)out+='</p><p class="ar-p">'+esc(parts[g].replace(/^\s+/,''));
     }else out+=esc(gap);
-    out+='<span class="arw" data-t="'+i+'" onclick="arSeek('+i+')">'+esc(k[i].w)+'</span>';last=k[i].e;}
+    out+='<span class="arw" data-t="'+i+'" onclick="wordPop('+i+',event)">'+esc(k[i].w)+'</span>';last=k[i].e;}
   return out+esc(t.slice(last))+'</p>';}
 function arPaintWord(i){var box=document.getElementById('arText');if(!box)return;
   var prev=box.querySelector('.arw.on');if(prev)prev.classList.remove('on');
@@ -4298,6 +4735,7 @@ function arBarHTML(){
       <input type="range" min="0" max="1" step="0.05" value="${AR.vol}"
         oninput="arVolLabel(this.value)" onchange="arSetVol(this.value)" aria-label="Volume">
       <span class="ar-val" id="arVolL">${Math.round(AR.vol*100)}%</span></span>
+    <span class="ar-val" id="arSaved">${Object.keys(PROG.myWords||{}).length} mots gardés</span>
     <span id="arPos">${AR.ti>=0?(AR.ti+1):0} / ${AR.toks.length}</span>
   </div>`;}
 function readCard(){
@@ -4309,7 +4747,8 @@ function readCard(){
     </div>
     ${arBarHTML()}
     <div class="ar-text" id="arText">${arHTML(p.text)}</div>
-    <p class="muted" style="font-size:12px;margin-top:6px">Suis le mot surligné en écoutant. Clique un mot pour reprendre la lecture à cet endroit.</p>
+    <p class="muted" style="font-size:12px;margin-top:6px">Suis le mot surligné en écoutant. <b>Clique un mot</b> pour sa traduction, sa nature et sa conjugaison.</p>
+    <script>setTimeout(function(){try{arPaintSaved();}catch(e){}},0);<\/script>
     <h3 style="margin-top:18px">${icon('help')} Compréhension</h3>
     ${p.q.map((qq,i)=>`<div style="margin:12px 0">
       <div class="q" style="font-size:var(--f-md);margin-bottom:7px">${i+1}. ${esc(qq.q)}</div>
