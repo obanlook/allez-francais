@@ -634,6 +634,9 @@
   .mk-total.fail{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--card2))}
   .mk-big{font-size:34px;font-weight:800;color:var(--ink)}
   .mk-verdict{font-weight:700;font-size:var(--f-sm)}
+  .buildstamp{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);
+    font-size:11px;color:var(--faint);line-height:1.5}
+  .buildstamp b{color:var(--muted);font-variant-numeric:tabular-nums}
   /* ---- conjugaison ---- */
   .cj-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
   .cj-cell{display:flex;flex-direction:column;gap:2px;align-items:flex-start;background:var(--card2);
@@ -1121,6 +1124,7 @@ function overallPct(){
   return Math.round(parts.reduce((a,b)=>a+b,0)/parts.length);}
 function renderStart(){const el=document.querySelector('[data-tab="Départ"]');if(el&&el.dataset.loaded)el.innerHTML=TABS['Départ']();}
 
+const BUILD='2026.12.19';
 const TABS={};
 
 /* ==================== DÉPART ==================== */
@@ -1157,6 +1161,7 @@ TABS['Départ']=()=>{
       <tr><td>Examen blanc (meilleur)</td><td style="text-align:right">${PROG.mockBest?`<b class="${PROG.mockBest>=37.5?'ok':'warn'}">${PROG.mockBest}</b> <span class="muted">/ 75</span>`:'<span class="muted">—</span>'}</td></tr>
       <tr><td>Points faibles</td><td style="text-align:right">${PROG.weak.length?`<b class="warn">${PROG.weak.length}</b>`:'<span class="ok">0 ✓</span>'}</td></tr>
     </table>
+    <div class="buildstamp">version <b>${BUILD}</b> · si ce numéro ne change pas après une mise à jour, vide le cache (⇧ + recharger)</div>
   </div>
   <div class="card">
     <h2>${icon('flag')} Bienvenue — French from zero</h2>
