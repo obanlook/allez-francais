@@ -652,6 +652,9 @@
   .vcl-go{flex:1;text-align:left;background:var(--card2);border:1px solid var(--line2);
     border-radius:10px;padding:10px 12px;color:var(--ink);font-size:var(--f-sm);cursor:pointer}
   .vcl-go:hover{border-color:var(--fr)}
+  .vid-late{margin-top:10px;padding:12px;border-radius:var(--r);background:var(--card2);
+    border:1.5px dashed var(--line2)}
+  .vid-late textarea{width:100%}
   .vcl-x{background:none;border:0;color:var(--faint);font-size:19px;cursor:pointer;padding:4px 8px}
   .vcl-x:hover{color:var(--bad)}
   /* ---- click-a-word breakdown ---- */
@@ -4205,6 +4208,37 @@ function readCheck(){readShown=true;readSaveSess();
    "Show transcript" panel - which also means ANY video works, not a curated few.
    Once a clip is saved, every word in it is clickable through the same lexicon as Lecture. */
 var VID={i:-1,li:-1,poll:null,rate:1,loop:false,ready:false,player:null,adding:false};
+/* Verified Super Easy French episodes - their slower beginner series. Every id below
+   was confirmed through YouTube's official oEmbed endpoint (author "Easy French"),
+   not guessed. Transcripts are NOT shipped: YouTube serves no caption text to an
+   application, so you paste each one in from its own "Show transcript" panel. */
+const SEFCLIPS=[
+ {id:'tCd_4uCD5eo',t:'Se présenter',n:196,w:"Exactement ce que l'EPFC te demandera à l'oral."},
+ {id:'ymPWksz-UUc',t:'Les salutations',n:199,w:'Bonjour, salut, enchanté — la base.'},
+ {id:'oXIWKV2VpbA',t:'Commander à la boulangerie',n:206,w:'Une vraie transaction, en français lent.'},
+ {id:'UsW1bR2oWj4',t:'Parler du temps qu\'il fait',n:207,w:'Il fait beau, il pleut — sujet A1 classique.'},
+ {id:'KhlaEA4W5CY',t:'Parler de sa famille',n:189,w:'Frères, sœurs, parents.'},
+ {id:'8RwPXyA1hoE',t:'Décrire les choses',n:200,w:'Adjectifs et accord, version débutant.'},
+ {id:'2l7akQYoxZE',t:'Parler de ses loisirs',n:184,w:'« Qu\'est-ce que tu aimes faire ? »'},
+ {id:'afXR5Zz6nLM',t:'Une journée à la plage',n:185,w:'Compréhension orale suivie.'},
+];
+function sefAdd(i){
+  var c=SEFCLIPS[i];if(!c)return;
+  var all=vidAll();
+  var ex=all.findIndex(function(x){return x.id===c.id;});
+  if(ex>=0){vidOpen(ex);return;}
+  all.push({id:c.id,t:'Super Easy French '+c.n+' — '+c.t,lines:[],added:new Date().toISOString()});
+  progSave();VID.i=all.length-1;VID.adding=false;vidRender();vidMount();
+}
+function vidPasteInto(){
+  var c=vidAll()[VID.i];if(!c)return;
+  var ta=document.getElementById('vidLateTr');if(!ta)return;
+  var lines=vidParse(ta.value);
+  var fb=document.getElementById('vidLateFB');
+  if(lines.length<2){if(fb)fb.innerHTML='<span style="color:var(--bad)">Il faut les horodatages (0:00, 0:04 …) — copie tout le panneau de transcription.</span>';return;}
+  c.lines=lines;progSave();vidRender();vidPaintLine();
+}
+
 function vidAll(){PROG.videos=PROG.videos||[];return PROG.videos;}
 function ytId(u){
   var t=String(u||'').trim();
@@ -4345,16 +4379,28 @@ function vidAddForm(){
       (vidAll().length?'<button class="btn ghost" onclick="VID.adding=false;vidRender()">'+icon('x')+' Annuler</button>':'')+
     '</div></div>';
 }
+function sefList(){
+  var have={};vidAll().forEach(function(c){have[c.id]=1;});
+  return '<div class="card"><h3 style="margin-top:0">'+icon('play')+' Super Easy French — prêts à essayer</h3>'+
+    '<p class="muted" style="font-size:13px;margin-top:4px">La série lente d\'Easy French, pensée pour les débutants. '+
+    'Ajoute un épisode, puis colle sa transcription depuis YouTube pour rendre chaque mot cliquable.</p>'+
+    SEFCLIPS.map(function(c,i){
+      return '<div class="vcl"><button class="vcl-go" onclick="sefAdd('+i+')">'+
+        icon(have[c.id]?'check':'play')+' <b>'+esc(c.t)+'</b> '+
+        '<span class="muted">· épisode '+c.n+(have[c.id]?' · ajouté':'')+'</span>'+
+        '<div class="muted" style="font-size:11px;margin-top:3px">'+esc(c.w)+'</div></button></div>';
+    }).join('')+'</div>';
+}
 function vidCard(){
   var all=vidAll();
-  if(VID.adding||!all.length)
-    return (all.length?'':callout("Aucun clip pour l\'instant. Les vidéos <b>Easy French</b> et surtout <b>Super Easy French</b> sont au bon niveau pour A1 — commence par celles-là."))+vidAddForm();
+  if(VID.adding)return vidAddForm();
+  if(!all.length)return sefList()+vidAddForm();
   if(VID.i<0||!all[VID.i])
     return '<div class="card"><h3 style="margin-top:0">'+icon('play')+' Mes clips</h3>'+
       all.map(function(c,i){return '<div class="vcl"><button class="vcl-go" onclick="vidOpen('+i+')">'+
         icon('play')+' <b>'+esc(c.t)+'</b> <span class="muted">· '+c.lines.length+' lignes</span></button>'+
         '<button class="vcl-x" onclick="vidDel('+i+')" aria-label="Supprimer">×</button></div>';}).join('')+
-      '<button class="btn" style="margin-top:10px" onclick="VID.adding=true;vidRender()">'+icon('star')+' Ajouter un clip</button></div>';
+      '<button class="btn" style="margin-top:10px" onclick="VID.adding=true;vidRender()">'+icon('star')+' Ajouter un clip</button></div>'+sefList();
   var c=all[VID.i];
   var rates=[0.5,0.75,1];
   return '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">'+
@@ -4368,7 +4414,17 @@ function vidCard(){
       '<button class="btn ghost'+(VID.loop?' active':'')+'" id="vidLoopBtn" onclick="vidLoop()">'+icon('repeat')+' Répéter la ligne</button>'+
       '<span class="ec-count">Clique un mot pour sa traduction</span>'+
     '</div>'+
-    '<div class="vid-tr" id="vidTrBox">'+c.lines.map(vidLineHTML).join('')+'</div>'+
+    (c.lines.length
+      ? '<div class="vid-tr" id="vidTrBox">'+c.lines.map(vidLineHTML).join('')+'</div>'
+      : '<div class="vid-late">'+
+          callout("La vidéo marche déjà — tu peux l\'écouter et la ralentir. Pour rendre les mots cliquables, "+
+            "ouvre-la sur YouTube, clique <b>⋯ → Afficher la transcription</b>, copie tout, et colle ici.")+
+          '<a class="btn ghost" href="https://www.youtube.com/watch?v='+esc(c.id)+'" target="_blank" rel="noopener">'+
+            icon('link')+' Ouvrir sur YouTube</a>'+
+          '<textarea id="vidLateTr" rows="6" placeholder="0:00&#10;Bonjour à tous&#10;0:04&#10;aujourd\'hui on parle de…" style="margin-top:9px;font-size:13px"></textarea>'+
+          '<div id="vidLateFB" style="margin-top:7px;font-size:13px"></div>'+
+          '<button class="btn" style="margin-top:9px" onclick="vidPasteInto()">'+icon('check')+' Activer la transcription</button>'+
+        '</div>')+
     '</div>';
 }
 TABS['Vidéo']=function(){return fhero('play','Vidéo — comprendre du vrai français',
