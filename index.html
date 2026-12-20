@@ -648,6 +648,7 @@
   .vl-t:hover{color:var(--accent)}
   .vl.on .vl-t{color:var(--accent)}
   .vl-x{font-size:var(--f-sm);line-height:1.75}
+  .vl.nosync{padding-left:9px}
   .vcl{display:flex;align-items:center;gap:8px;margin-top:7px}
   .vcl-go{flex:1;text-align:left;background:var(--card2);border:1px solid var(--line2);
     border-radius:10px;padding:10px 12px;color:var(--ink);font-size:var(--f-sm);cursor:pointer}
@@ -1169,7 +1170,7 @@ function overallPct(){
   return Math.round(parts.reduce((a,b)=>a+b,0)/parts.length);}
 function renderStart(){const el=document.querySelector('[data-tab="Départ"]');if(el&&el.dataset.loaded)el.innerHTML=TABS['Départ']();}
 
-const BUILD='2026.12.19';
+const BUILD='2026.12.20';
 const TABS={};
 
 /* ==================== DÉPART ==================== */
@@ -2809,6 +2810,13 @@ const UI_EN = {
  'Clé API (optionnel)':'API key (optional)','Envoyer':'Send','Fermer':'Close',
  'Départ':'Start','Mon Profil':'My Profile','Points faibles':'Weak Spots','Leçons':'Lessons','Anatomie':'Anatomy',
  'Prononciation':'Pronunciation','Examen':'Exam','Vocabulaire':'Vocabulary','Grammaire':'Grammar','Chiffres & Heure':'Numbers & Time',
+ // video module - "Mes clips" was being guessed as "My music videos"
+ 'Mes clips':'My clips','Ajouter un clip':'Add a clip','Enregistrer le clip':'Save the clip',
+ 'Activer la transcription':'Enable the transcript','Ouvrir sur YouTube':'Open on YouTube',
+ 'Répéter la ligne':'Repeat this line','Vitesse':'Speed',
+ 'Clique un mot pour sa traduction':'Click a word for its translation',
+ 'Super Easy French — prêts à essayer':'Super Easy French — ready to try',
+ 'Garder ce mot':'Save this word','Gardé':'Saved','Expliquer':'Explain',
  // Départ
  '⭐ Le chunk du jour':'⭐ Chunk of the day','🔊 Écouter':'🔊 Listen','📊 Ma progression':'📊 My Progress',
  'Zone':'Area','Progrès':'Progress','Leçons terminées':'Lessons completed','Quiz grammaire (meilleur)':'Grammar quiz (best)',
@@ -4264,8 +4272,22 @@ function vidParse(raw){
     if(pend!=null){out.push({t:pend,x:L});pend=null;}
     else if(out.length)out[out.length-1].x+=' '+L;
   }
+  /* YouTube's own "Copy Transcript" button strips every timestamp, so the obvious
+     thing a user clicks yields unusable prose. Rather than reject it, split it into
+     sentences and mark the clip unsynced: the words stay clickable, the video just
+     cannot follow along. t:null is the flag for that. */
+  if(!out.length){
+    var prose=lines.join(' ').replace(/\s+/g,' ').trim();
+    if(prose.length>40){
+      prose.split(/(?<=[.!?\u2026])\s+/).forEach(function(sent){
+        sent=sent.trim();
+        if(sent)out.push({t:null,x:sent});
+      });
+    }
+  }
   return out;
 }
+function vidSynced(c){return !!(c&&c.lines.length&&c.lines[0].t!=null);}
 function vidAdd(){
   var u=(document.getElementById('vidUrl')||{}).value||'';
   var tr=(document.getElementById('vidTr')||{}).value||'';
@@ -4317,6 +4339,7 @@ function vidMount(){
 }
 function vidTick(){
   var c=vidAll()[VID.i];if(!c||!VID.player||!VID.player.getCurrentTime)return;
+  if(!vidSynced(c))return;
   var t=0;try{t=VID.player.getCurrentTime()||0;}catch(e){return;}
   var li=-1;
   for(var i=0;i<c.lines.length;i++){if(c.lines[i].t<=t+0.15)li=i;else break;}
@@ -4361,6 +4384,8 @@ function vidLineHTML(line,li){
     last=toks[i].e;
   }
   out+=esc(line.x.slice(last));
+  if(line.t==null)
+    return '<div class="vl nosync" data-l="'+li+'"><div class="vl-x">'+out+'</div></div>';
   var mm=(line.t/60)|0,ss=Math.round(line.t%60);
   return '<div class="vl" data-l="'+li+'"><button class="vl-t" onclick="vidSeek('+li+')">'+
     mm+':'+String(ss).padStart(2,'0')+'</button><div class="vl-x">'+out+'</div></div>';
@@ -4411,11 +4436,15 @@ function vidCard(){
       '<span class="ar-grp">'+icon('turtle')+' Vitesse <select onchange="vidRate(this.value)">'+
         rates.map(function(r){return '<option value="'+r+'"'+(VID.rate===r?' selected':'')+'>'+r+'x</option>';}).join('')+
       '</select></span>'+
-      '<button class="btn ghost'+(VID.loop?' active':'')+'" id="vidLoopBtn" onclick="vidLoop()">'+icon('repeat')+' Répéter la ligne</button>'+
+      (vidSynced(c)?'<button class="btn ghost'+(VID.loop?' active':'')+'" id="vidLoopBtn" onclick="vidLoop()">'+icon('repeat')+' Répéter la ligne</button>':'')+
       '<span class="ec-count">Clique un mot pour sa traduction</span>'+
     '</div>'+
     (c.lines.length
-      ? '<div class="vid-tr" id="vidTrBox">'+c.lines.map(vidLineHTML).join('')+'</div>'
+      ? (vidSynced(c)?'':callout("Transcription <b>sans horodatage</b> — les mots sont cliquables, mais la vidéo "+
+          "ne peut pas suivre ligne par ligne. Le bouton « Copy Transcript » de YouTube retire les minutes : "+
+          "pour la version synchronisée, sélectionne le panneau de transcription à la main (clic au début, "+
+          "Maj+clic à la fin) puis copie.",true))+
+        '<div class="vid-tr" id="vidTrBox">'+c.lines.map(vidLineHTML).join('')+'</div>'
       : '<div class="vid-late">'+
           callout("La vidéo marche déjà — tu peux l\'écouter et la ralentir. Pour rendre les mots cliquables, "+
             "ouvre-la sur YouTube, clique <b>⋯ → Afficher la transcription</b>, copie tout, et colle ici.")+
