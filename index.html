@@ -658,6 +658,19 @@
   .vid-late textarea{width:100%}
   .vcl-x{background:none;border:0;color:var(--faint);font-size:19px;cursor:pointer;padding:4px 8px}
   .vcl-x:hover{color:var(--bad)}
+  /* ---- saved-word review ---- */
+  .mw-q{display:flex;align-items:center;gap:12px;margin:16px 0 4px}
+  .mw-q b{font-size:var(--f-3xl);font-weight:800;color:var(--accent);line-height:1.1}
+  .mw-a{font-size:var(--f-xl);font-weight:700;color:var(--good);margin-top:10px;
+    display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .mw-src{margin-top:9px;padding:10px 12px;border-radius:var(--r);background:var(--card2);
+    border:1px solid var(--line);font-size:var(--f-sm);line-height:1.7;color:var(--ink2);
+    display:flex;gap:9px;align-items:flex-start}
+  .mw-list{display:flex;flex-direction:column;gap:6px;margin-top:10px;max-height:420px;overflow-y:auto}
+  .mw-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;
+    background:var(--card2);border:1px solid var(--line)}
+  .mw-w{flex:1;font-size:var(--f-sm)}
+  .mw-meta{font-size:11px;color:var(--faint);margin-top:2px;font-variant-numeric:tabular-nums}
   /* ---- click-a-word breakdown ---- */
   .arw.kept{box-shadow:inset 0 -2px 0 0 var(--good)}
   .wordpop{position:fixed;z-index:120;width:min(310px,calc(100vw - 16px));padding:13px 14px;
@@ -1159,6 +1172,13 @@ function writePct(){return Math.round(Object.keys(PROG.writeDone||{}).length/WRI
 /* Accuracy, but floored by volume: you need ~30 attempts before this can read 100,
    otherwise one lucky answer would show a perfect score. */
 function conjPct(){var g=PROG.cjGot||0,t=Math.max(PROG.cjTot||0,30);return Math.min(100,Math.round(g/t*100));}
+function savedWordsCell(){
+  var n=Object.keys(PROG.myWords||{}).length;
+  if(!n)return '<span class="muted">—</span>';
+  var d=0; try{d=srsDue().length;}catch(e){}
+  return '<b class="'+(d?'warn':'ok')+'">'+n+'</b> <span class="muted">· '+
+    (d?(d+' à réviser'):'à jour')+'</span>';
+}
 function overallPct(){
   const parts=[lessonsDonePct(),chunksPct()];
   const sv=Object.values(PROG.scenes);if(sv.length)parts.push(sv.reduce((a,b)=>a+b,0)/sv.length);
@@ -1205,6 +1225,7 @@ TABS['Départ']=()=>{
       <tr><td>Lecture (textes)</td><td style="text-align:right">${Object.keys(PROG.readBest||{}).length?`<b class="${readPct()>=60?'ok':'warn'}">${readPct()}%</b> <span class="muted">· ${Object.keys(PROG.readDone||{}).length}/${READING.length}</span>`:'<span class="muted">—</span>'}</td></tr>
       <tr><td>Écriture (sujets faits)</td><td style="text-align:right">${Object.keys(PROG.writeDone||{}).length?`<b class="${writePct()>=60?'ok':'warn'}">${Object.keys(PROG.writeDone||{}).length}/${WRITING.length}</b>`:'<span class="muted">—</span>'}</td></tr>
       <tr><td>Examen blanc (meilleur)</td><td style="text-align:right">${PROG.mockBest?`<b class="${PROG.mockBest>=37.5?'ok':'warn'}">${PROG.mockBest}</b> <span class="muted">/ 75</span>`:'<span class="muted">—</span>'}</td></tr>
+      <tr><td>Mots gardés</td><td style="text-align:right">${savedWordsCell()}</td></tr>
       <tr><td>Points faibles</td><td style="text-align:right">${PROG.weak.length?`<b class="warn">${PROG.weak.length}</b>`:'<span class="ok">0 ✓</span>'}</td></tr>
     </table>
     <div class="buildstamp">version <b>${BUILD}</b> · si ce numéro ne change pas après une mise à jour, vide le cache (⇧ + recharger)</div>
@@ -2811,6 +2832,9 @@ const UI_EN = {
  'Départ':'Start','Mon Profil':'My Profile','Points faibles':'Weak Spots','Leçons':'Lessons','Anatomie':'Anatomy',
  'Prononciation':'Pronunciation','Examen':'Exam','Vocabulaire':'Vocabulary','Grammaire':'Grammar','Chiffres & Heure':'Numbers & Time',
  // video module - "Mes clips" was being guessed as "My music videos"
+ 'Mes mots':'My words','Tous mes mots':'All my words','Révision':'Review',
+ 'Je savais':'I knew it',"J'ai oublié":'I forgot','Montrer':'Show','Passer':'Skip','Encore':'Again',
+ 'Mots gardés':'Saved words','Réviser':'Review','Retirer':'Remove','Séance finie':'Session done',
  'Mes clips':'My clips','Ajouter un clip':'Add a clip','Enregistrer le clip':'Save the clip',
  'Activer la transcription':'Enable the transcript','Ouvrir sur YouTube':'Open on YouTube',
  'Répéter la ligne':'Repeat this line','Vitesse':'Speed',
@@ -4209,6 +4233,101 @@ function readCheck(){readShown=true;readSaveSess();
   p.q.forEach((qq,i)=>{if(readAns[i]!==qq.a)addWeak('Lecture · '+p.title,qq.q+' → '+qq.o[qq.a]);});
   progSave();gamesRenderLE();
 }
+/* ==================== REVISION ESPACEE des mots gardes ====================
+   Saving a word was previously a dead end: it set a counter and nothing ever
+   brought it back. Each saved word now carries a box (0-5) and a due date.
+   Remembered -> it moves up a box and the gap grows; forgotten -> straight back
+   to box 0 and due tomorrow, because a word you just failed is not a word you
+   know. Intervals are the classic doubling ladder, in days. */
+const SRS_DAYS=[1,2,4,8,16,32];
+function srsAdd(days){var d=new Date();d.setDate(d.getDate()+days);
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+/* Older saved words predate the scheduler and have no box/due: treat them as due now. */
+function srsMigrate(){var m=myWords(),n=0;
+  Object.keys(m).forEach(function(k){var e=m[k];
+    if(e.box==null){e.box=0;e.due=todayKey();n++;}});
+  if(n)progSave();return n;}
+function srsDue(){srsMigrate();var m=myWords(),t=todayKey(),out=[];
+  Object.keys(m).forEach(function(k){if((m[k].due||t)<=t)out.push(k);});
+  out.sort(function(a,b){return (m[a].due||'').localeCompare(m[b].due||'')||(m[a].box-m[b].box);});
+  return out;}
+function srsGrade(k,ok){
+  var e=myWords()[k];if(!e)return;
+  if(ok){e.box=Math.min((e.box||0)+1,SRS_DAYS.length-1);e.due=srsAdd(SRS_DAYS[e.box]);e.hits=(e.hits||0)+1;}
+  else{e.box=0;e.due=srsAdd(1);e.miss=(e.miss||0)+1;
+       if(e.gloss)addWeak('Mot gardé',e.w+' → '+e.gloss);}
+  e.last=todayKey();progSave();
+  MW.shown=false;MW.i++;mwRender();
+}
+var MW={queue:[],i:0,shown:false,done:0,right:0,view:'review'};
+function mwStart(){MW.queue=srsDue();MW.i=0;MW.shown=false;MW.done=0;MW.right=0;MW.view='review';mwRender();}
+function mwShow(){MW.shown=true;mwRender();}
+function mwGrade(ok){if(ok)MW.right++;MW.done++;srsGrade(MW.queue[MW.i],ok);}
+function mwSkip(){MW.shown=false;MW.i++;mwRender();}
+function mwView(v){MW.view=v;mwRender();}
+function mwDrop(k){if(!confirm('Retirer ce mot de ta liste ?'))return;
+  delete myWords()[k];progSave();mwRender();}
+function mwCard(){
+  var m=myWords(),keys=Object.keys(m);
+  var due=srsDue();
+  if(MW.view==='all'){
+    if(!keys.length)return '<div class="card">'+callout("Aucun mot gardé pour l\'instant. Dans <b>Lecture</b> ou <b>Vidéo</b>, clique un mot puis « Garder ce mot ».")+'</div>';
+    keys.sort(function(a,b){return (m[a].due||'').localeCompare(m[b].due||'');});
+    return '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">'+
+      '<h3 style="margin:0">'+icon('star')+' Tous mes mots <span class="muted" style="font-size:12px;font-weight:600">· '+keys.length+'</span></h3>'+
+      '<button class="btn ghost" onclick="mwView(\'review\')">'+icon('arrow-l')+' Réviser</button></div>'+
+      '<div class="mw-list">'+keys.map(function(k){var e=m[k];
+        return '<div class="mw-row"><button class="say" aria-label="Écouter" onclick="say('+sattr(e.w)+',{rate:0.8})">'+SPK+'</button>'+
+          '<div class="mw-w"><b>'+esc(e.w)+'</b>'+(e.gloss?'<span class="muted"> · '+esc(e.gloss)+'</span>':'')+
+          '<div class="mw-meta">boîte '+(e.box||0)+'/5 · revoir le '+esc(e.due||todayKey())+'</div></div>'+
+          '<button class="vcl-x" onclick="mwDrop('+sattr(k)+')" aria-label="Retirer">×</button></div>';
+      }).join('')+'</div></div>';
+  }
+  if(!keys.length)
+    return '<div class="card">'+callout("Tu n\'as encore gardé aucun mot. Dans <b>Lecture</b> ou <b>Vidéo</b>, clique n\'importe quel mot puis « Garder ce mot » — il reviendra ici, juste avant que tu l\'oublies.")+'</div>';
+  if(!MW.queue.length&&!MW.done){
+    var next=keys.map(function(k){return m[k].due||todayKey();}).sort()[0];
+    return '<div class="card"><h3 style="margin-top:0">'+icon('check')+' Rien à réviser aujourd\'hui</h3>'+
+      '<p class="muted">Tes <b>'+keys.length+'</b> mot'+(keys.length>1?'s sont':' est')+' encore frais. Prochain passage : <b>'+esc(next)+'</b>.</p>'+
+      '<button class="btn ghost" onclick="mwView(\'all\')">'+icon('grid')+' Voir tous mes mots</button></div>';
+  }
+  if(MW.i>=MW.queue.length){
+    var pct=MW.done?Math.round(MW.right/MW.done*100):0;
+    return '<div class="card"><h3 style="margin-top:0">'+icon('award')+' Séance finie — '+MW.right+'/'+MW.done+' ('+pct+'%)</h3>'+
+      '<p class="muted">Les mots sus reviennent plus tard, les oubliés reviennent demain.</p>'+
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">'+
+        '<button class="btn" onclick="mwStart()">'+icon('refresh')+' Encore</button>'+
+        '<button class="btn ghost" onclick="mwView(\'all\')">'+icon('grid')+' Tous mes mots</button></div></div>';
+  }
+  var k=MW.queue[MW.i],e=m[k];
+  return '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">'+
+      '<h3 style="margin:0">'+icon('star')+' Révision <span class="muted" style="font-size:12px;font-weight:600">· '+(MW.i+1)+'/'+MW.queue.length+'</span></h3>'+
+      '<span class="muted" style="font-size:13px">boîte '+(e.box||0)+'/5</span></div>'+
+    '<div class="mw-q"><b>'+esc(e.w)+'</b>'+
+      '<button class="say" aria-label="Écouter" onclick="say('+sattr(e.w)+',{rate:0.75})">'+SPK+'</button></div>'+
+    (MW.shown
+      ? '<div class="mw-a">'+(e.gloss?esc(e.gloss):'<span class="muted">pas de traduction enregistrée</span>')+
+          (e.pos?' <span class="wp-chip" style="--bc:'+(((BBT[e.pos]||{}).c)||'var(--fr)')+'">'+esc(lexPos(e.pos))+'</span>':'')+'</div>'+
+        (e.src?'<div class="mw-src">'+icon('book-open')+' « '+esc(e.src)+' »</div>':'')+
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">'+
+          '<button class="btn" onclick="mwGrade(1)">'+icon('check')+' Je savais</button>'+
+          '<button class="btn ghost" onclick="mwGrade(0)">'+icon('x')+" J'ai oublié</button></div>"
+      : '<p class="muted" style="margin-top:10px">Dis la traduction à voix haute, puis vérifie.</p>'+
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'+
+          '<button class="btn" onclick="mwShow()">'+icon('help')+' Montrer</button>'+
+          '<button class="btn ghost" onclick="mwSkip()">Passer '+icon('arrow-r')+'</button></div>')+
+    '</div>';
+}
+TABS['Mes mots']=function(){
+  var d=srsDue().length;
+  return fhero('star','Mes mots — révision espacée',
+    "Les mots que tu gardes dans Lecture et Vidéo reviennent ici, juste avant que tu les oublies. "+
+    "Su \u2192 il revient plus tard. Oublié \u2192 il revient demain."+
+    (d?' <b>'+d+' à réviser aujourd\'hui.</b>':''))+mwCard();
+};
+function mwRender(){var el=document.querySelector('[data-tab="Mes mots"]');
+  if(el&&el.classList.contains('active')){el.innerHTML=TABS['Mes mots']();if(EN)applyEN(el);}}
+
 /* ==================== VIDEO - YouTube + clickable transcript ====================
    YouTube exposes playback through its iframe API (play, seek, speed) but gives no
    programmatic access to caption text, and scraping it would be both against their
@@ -4808,7 +4927,9 @@ function myWords(){PROG.myWords=PROG.myWords||{};return PROG.myWords;}
 function wordSaved(w){return !!myWords()[lexKey(w)];}
 function wordSave(w){
   var e=lexLook(w),k=lexKey(w);
-  myWords()[k]={w:w,gloss:e?e.gloss:'',pos:e?e.pos:'',when:new Date().toISOString()};
+  /* keep the sentence it came from: a word is far easier to recall in its moment */
+  myWords()[k]={w:w,gloss:e?e.gloss:'',pos:e?e.pos:'',src:(WP&&WP.sentence)||'',
+                when:new Date().toISOString(),box:0,due:todayKey()};
   progSave();wordPopClose();arPaintSaved();
 }
 function wordUnsave(w){delete myWords()[lexKey(w)];progSave();wordPopClose();arPaintSaved();}
@@ -5275,7 +5396,7 @@ function gamesRenderLE(keepFocus){
 }
 
 const BUCKETS=[
- {id:'Accueil',   icon:'home',  t:['Départ','Mon Profil','Points faibles']},
+ {id:'Accueil',   icon:'home',  t:['Départ','Mes mots','Mon Profil','Points faibles']},
  {id:'Fondations',icon:'layers',t:['Alphabet','Accents','Sons','Conjugaison','Grammaire']},
  {id:'Apprendre', icon:'grad',  t:['Leçons','Anatomie']},
  {id:'Épreuves',icon:'book-open',t:['Écoute','Lecture','Écriture','Examen blanc']},
@@ -5285,7 +5406,7 @@ const BUCKETS=[
 const TABIC={'Départ':'home','Mon Profil':'user','Points faibles':'target','Alphabet':'type','Accents':'flag',
  'Sons':'waveform','Grammaire':'book','Leçons':'book-open','Anatomie':'scan','Chunks':'headphones','Prononciation':'mic',
  'Blocs':'layers','Jeux':'grid','Conversation':'message','Examen':'award','Vocabulaire':'grid','Chiffres & Heure':'hash',
- 'Lecture':'book-open','Écriture':'type','Écoute':'headphones','Examen blanc':'award','Conjugaison':'layers','Vidéo':'play'};
+ 'Lecture':'book-open','Écriture':'type','Écoute':'headphones','Examen blanc':'award','Conjugaison':'layers','Vidéo':'play','Mes mots':'star'};
 const ALLTABS=BUCKETS.flatMap(b=>b.t);
 const nav=document.getElementById('nav'),sub=document.getElementById('subnav'),mainEl=document.querySelector('main');
 ALLTABS.forEach(name=>{const d=document.createElement('div');d.className='tab';d.dataset.tab=name;mainEl.appendChild(d);});
@@ -5320,10 +5441,11 @@ function show(name){
   renderSub(b,name);
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===name));
   const t=document.querySelector(`[data-tab="${name}"]`);const first=!t.dataset.loaded;
-  const reload=['Départ','Mon Profil','Leçons','Points faibles','Chunks','Alphabet','Accents','Sons','Jeux','Écoute','Lecture','Écriture','Examen blanc','Conjugaison','Vidéo'];
+  const reload=['Départ','Mon Profil','Leçons','Points faibles','Chunks','Alphabet','Accents','Sons','Jeux','Écoute','Lecture','Écriture','Examen blanc','Conjugaison','Vidéo','Mes mots'];
   if(first||reload.includes(name)){t.innerHTML=TABS[name]();t.dataset.loaded=1;}
   injectFS(t);
   if(name==='Vocabulaire'&&first)initFC();
+  if(name==='Mes mots')mwStart();
   if(name==='Grammaire'&&first){if(!qRestore())qStart();}
   if(name==='Prononciation'&&first)echoInit();
   if(name==='Chiffres & Heure')setTimeout(newClock,30);
